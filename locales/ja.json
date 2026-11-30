@@ -425,7 +425,9 @@
       "testsGreenIn": "✅ {where} のテストがまた緑に",
       "buildGreen": "✅ ビルドがまた緑に",
       "buildGreenIn": "✅ {where} のビルドがまた緑に",
-      "runningTheShow": "仕切り役"
+      "runningTheShow": "仕切り役",
+      "toTheSofa": "ソファへ",
+      "onTheSofa": "ソファでのんびり — 仕事なし"
     },
     "phase": {
       "night": "🌙 夜勤",

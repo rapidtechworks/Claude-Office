@@ -461,7 +461,9 @@
       "testsGreenIn": "✅ тесты снова зелёные в {where}",
       "buildGreen": "✅ сборка снова зелёная",
       "buildGreenIn": "✅ сборка снова зелёная в {where}",
-      "runningTheShow": "Руководит процессом"
+      "runningTheShow": "Руководит процессом",
+      "toTheSofa": "иду на диван",
+      "onTheSofa": "на диване — дел нет"
     },
     "phase": {
       "night": "🌙 Ночная смена",

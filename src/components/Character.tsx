@@ -23,6 +23,8 @@ interface CharacterProps {
   agent: Agent
   /** Milliseconds the agent has been in the 'idle' state (for sleeping bubble) */
   idleDurationMs?: number
+  /** Sitting on the sofa: only the top of the sprite shows, the sofa's front hides the rest */
+  seated?: boolean
   /** Override z-index (for agents sitting behind desks) */
   zIndex?: number
   /** Show typing indicator (about to post a Slack message) */
@@ -86,6 +88,51 @@ const SCENE_SPRITES: Record<NonNullable<Agent['scene']>['kind'], string> = {
   pushed:   '/sprites/effects/github-pr-merge.png',
 }
 
+// Sitting on the sofa (src/components/Sofa.tsx). There is no sitting sprite,
+// so the standing one is cut in three at the hips and the knees, as a share
+// of its height (the cast is drawn to the same proportions)
+const HIP = 0.62
+const KNEE = 0.78
+// Where the knees go from the hips, in px: forward over the cushion to its
+// front edge (Sofa.tsx SEAT_REACH, along the room's 2:1 isometric)
+const KNEES_AT = { dx: 16, dy: 8 }
+
+/** How far below the seat point the standing sprite's feet would be: the drop that puts its hips there */
+function seatedDrop(height: number): number {
+  return Math.round(height * (1 - HIP))
+}
+
+/**
+ * A standing sprite sat down: the torso as drawn, down to the hips; the
+ * thighs squashed and sheared so they run forward over the cushion; the
+ * shins and shoes hanging straight down from the knees in front of the seat.
+ */
+function SeatedPose({ height, children }: { height: number; children: React.ReactNode }) {
+  const hip = Math.round(height * HIP)
+  const knee = Math.round(height * KNEE)
+  const thigh = knee - hip
+  return (
+    <div className="char-seated" style={{ position: 'relative' }}>
+      <div style={{ clipPath: `inset(0 0 ${height - hip}px 0)` }}>{children}</div>
+      <div
+        style={{
+          position: 'absolute', inset: 0,
+          clipPath: `inset(${hip}px 0 ${height - knee}px 0)`,
+          transformOrigin: `50% ${hip}px`,
+          transform: `matrix(1, 0, ${(KNEES_AT.dx / thigh).toFixed(3)}, ${(KNEES_AT.dy / thigh).toFixed(3)}, 0, 0)`,
+        }}
+      >{children}</div>
+      <div
+        style={{
+          position: 'absolute', inset: 0,
+          clipPath: `inset(${knee}px 0 0 0)`,
+          transform: `translate(${KNEES_AT.dx}px, ${KNEES_AT.dy - thigh}px)`,
+        }}
+      >{children}</div>
+    </div>
+  )
+}
+
 // Opposite direction for random "looking around"
 const OPPOSITE: Record<SpriteDirection, SpriteDirection> = {
   'front-left': 'rear-right',
@@ -94,7 +141,7 @@ const OPPOSITE: Record<SpriteDirection, SpriteDirection> = {
   'rear-right': 'front-left',
 }
 
-const Character: React.FC<CharacterProps> = ({ agent, idleDurationMs = 0, zIndex, isTyping, showProject, onClick, inspected }) => {
+const Character: React.FC<CharacterProps> = ({ agent, idleDurationMs = 0, zIndex, seated = false, isTyping, showProject, onClick, inspected }) => {
   const tr = useT()
   const prevPosRef = useRef({ x: agent.position.x, y: agent.position.y })
   const lastMoveRef = useRef(0) // when this character last changed position (ms)
@@ -179,6 +226,7 @@ const Character: React.FC<CharacterProps> = ({ agent, idleDurationMs = 0, zIndex
   }, [agent.state])
 
   const animState = getAnimState(agent.state)
+  const spriteHeight = agent.id.startsWith('boss-') ? 85 : 78
   const charBase = getCharBase(agent.role)
   const theme = useTheme() // Why: re-render on theme toggle so sprite path updates
   useWalkFrames() // Why: re-render when this sprite's stride frames turn out to exist
@@ -244,13 +292,88 @@ const Character: React.FC<CharacterProps> = ({ agent, idleDurationMs = 0, zIndex
     : mainState === 'error' ? `${tr('ui.character.apiError')}${projectTag ? ` · ${projectTag}` : ''}` : null
   const tooltip = [agent.name, projectTag, main && agent.statusText ? `— ${agent.statusText}` : null].filter(Boolean).join(' ')
 
+  // The sprite and anything worn on it (drawn three times over when seated: SeatedPose)
+  const spriteStack = (
+    <div className="char-sprite-stack" style={{ animationDelay: `${(agent.id.charCodeAt(0) * 0.37) % 3}s` }}>
+      <ResilientImg
+        src={spriteSrc}
+        alt={agent.name}
+        className="char-sprite"
+        style={{
+          height: spriteHeight,
+          width: 'auto',
+          filter: `drop-shadow(0 0 1px ${agent.color}) drop-shadow(0 0 0.5px #000)`,
+        }}
+        draggable={false}
+      />
+      {piece && onEyes && (
+        <img
+          src={piece.src}
+          alt=""
+          className="char-hat"
+          style={{
+            left: `${onEyes.left * 100}%`,
+            top: `${onEyes.top * 100}%`,
+            width: `${onEyes.width * 100}%`,
+            // Why translate in the mask's own size: it puts the eye holes, not the corner, on the eyes
+            transform: pieceTransform(onEyes, facingRight),
+          }}
+          draggable={false}
+        />
+      )}
+      {piece && onHead && (
+        <img
+          src={piece.src}
+          alt=""
+          className="char-hat"
+          style={{
+            left: `${onHead.left * 100}%`,
+            width: `${onHead.width * 100}%`,
+            bottom: `${onHead.bottom * 100}%`,
+            // Why: drawn for a head turned to the viewer's left; mirrored to
+            // face right, and so its back stays at the back (hatMirrored)
+            transform: pieceTransform(onHead, hatMirrored(piece, facingRight, facingAway)),
+            // Why: a hat tilts about where it sits on the head
+            transformOrigin: '50% 100%',
+          }}
+          draggable={false}
+        />
+      )}
+      {/* A mask on a sprite with no eye data (a custom one): its top edge at the hair */}
+      {head && piece?.kind === 'mask' && !onEyes && (
+        <img
+          src={piece.src}
+          alt=""
+          className="char-hat"
+          style={{
+            left: `${(head.x - (head.width * piece.scale) / 2) * 100}%`,
+            width: `${head.width * piece.scale * 100}%`,
+            top: `${(head.top + piece.offset) * 100}%`,
+            transform: facingRight ? 'scaleX(-1)' : undefined,
+          }}
+          draggable={false}
+        />
+      )}
+      {/* Prod is down: the prop this kind of agent grabs, held at the hand */}
+      {prop && (
+        <img
+          src={prop}
+          alt=""
+          className={`char-prop${directionRef.current.endsWith('right') ? ' mirrored' : ''}`}
+          draggable={false}
+        />
+      )}
+    </div>
+  )
+
   return (
     <div
-      className={`character-wrapper state-${animState}${mainState ? ` main-${mainState}` : ''}${scene ? ` scene-${scene.kind}` : ''}${onClick ? ' clickable' : ''}${inspected ? ' inspected' : ''}`}
+      className={`character-wrapper state-${animState}${seated ? ' seated' : ''}${mainState ? ` main-${mainState}` : ''}${scene ? ` scene-${scene.kind}` : ''}${onClick ? ' clickable' : ''}${inspected ? ' inspected' : ''}`}
       style={{
         left: `${agent.position.x}%`,
         top: `${agent.position.y}%`,
-        transform: 'translate(-50%, -100%)',
+        // Seated, the hips (not the feet) are on the seat point (SeatedPose)
+        transform: seated ? `translate(-50%, calc(-100% + ${seatedDrop(spriteHeight)}px))` : 'translate(-50%, -100%)',
         zIndex: speaking ? SPEAKING_Z : zIndex ?? Math.round(agent.position.y),
       }}
       title={projectTag || main ? tooltip : undefined}
@@ -295,78 +418,9 @@ const Character: React.FC<CharacterProps> = ({ agent, idleDurationMs = 0, zIndex
         aria-pressed={onClick ? !!inspected : undefined}
         data-agent-id={agent.id}
       >
-        <div className="char-shadow" />
+        {!seated && <div className="char-shadow" />}
         {/* The sprite and anything worn on it bob together: the animation is on the stack */}
-        <div className="char-sprite-stack" style={{ animationDelay: `${(agent.id.charCodeAt(0) * 0.37) % 3}s` }}>
-          <ResilientImg
-            src={spriteSrc}
-            alt={agent.name}
-            className="char-sprite"
-            style={{
-              height: agent.id.startsWith('boss-') ? 85 : 78,
-              width: 'auto',
-              filter: `drop-shadow(0 0 1px ${agent.color}) drop-shadow(0 0 0.5px #000)`,
-            }}
-            draggable={false}
-          />
-          {piece && onEyes && (
-            <img
-              src={piece.src}
-              alt=""
-              className="char-hat"
-              style={{
-                left: `${onEyes.left * 100}%`,
-                top: `${onEyes.top * 100}%`,
-                width: `${onEyes.width * 100}%`,
-                // Why translate in the mask's own size: it puts the eye holes, not the corner, on the eyes
-                transform: pieceTransform(onEyes, facingRight),
-              }}
-              draggable={false}
-            />
-          )}
-          {piece && onHead && (
-            <img
-              src={piece.src}
-              alt=""
-              className="char-hat"
-              style={{
-                left: `${onHead.left * 100}%`,
-                width: `${onHead.width * 100}%`,
-                bottom: `${onHead.bottom * 100}%`,
-                // Why: drawn for a head turned to the viewer's left; mirrored to
-                // face right, and so its back stays at the back (hatMirrored)
-                transform: pieceTransform(onHead, hatMirrored(piece, facingRight, facingAway)),
-                // Why: a hat tilts about where it sits on the head
-                transformOrigin: '50% 100%',
-              }}
-              draggable={false}
-            />
-          )}
-          {/* A mask on a sprite with no eye data (a custom one): its top edge at the hair */}
-          {head && piece?.kind === 'mask' && !onEyes && (
-            <img
-              src={piece.src}
-              alt=""
-              className="char-hat"
-              style={{
-                left: `${(head.x - (head.width * piece.scale) / 2) * 100}%`,
-                width: `${head.width * piece.scale * 100}%`,
-                top: `${(head.top + piece.offset) * 100}%`,
-                transform: facingRight ? 'scaleX(-1)' : undefined,
-              }}
-              draggable={false}
-            />
-          )}
-          {/* Prod is down: the prop this kind of agent grabs, held at the hand */}
-          {prop && (
-            <img
-              src={prop}
-              alt=""
-              className={`char-prop${directionRef.current.endsWith('right') ? ' mirrored' : ''}`}
-              draggable={false}
-            />
-          )}
-        </div>
+        {seated ? <SeatedPose height={spriteHeight}>{spriteStack}</SeatedPose> : spriteStack}
       </div>
     </div>
   )

@@ -427,7 +427,9 @@
       "testsGreenIn": "✅ {where} 測試恢復綠燈",
       "buildGreen": "✅ build 恢復綠燈",
       "buildGreenIn": "✅ {where} build 恢復綠燈",
-      "runningTheShow": "統籌全局"
+      "runningTheShow": "統籌全局",
+      "toTheSofa": "去沙發上",
+      "onTheSofa": "在沙發上 — 沒事做"
     },
     "phase": {
       "night": "🌙 夜班",

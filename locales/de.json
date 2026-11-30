@@ -437,7 +437,9 @@
       "testsGreenIn": "✅ Tests in {where} wieder grün",
       "buildGreen": "✅ Build wieder grün",
       "buildGreenIn": "✅ Build in {where} wieder grün",
-      "runningTheShow": "Hat das Sagen"
+      "runningTheShow": "Hat das Sagen",
+      "toTheSofa": "ab aufs Sofa",
+      "onTheSofa": "auf dem Sofa — nichts zu tun"
     },
     "phase": {
       "night": "🌙 Nachtschicht",

@@ -57,7 +57,7 @@ import { dispatchTaskBoards } from './taskBoard'
 import RoomBackdrop from './components/RoomBackdrop'
 import RoomSwitcher from './components/RoomSwitcher'
 import DoorLinks from './components/DoorLinks'
-import { ROOMS, OFFICE_ROOM, findSpot, type RoomId } from './rooms'
+import { ROOMS, OFFICE_ROOM, SOFA, findSpot, type RoomId } from './rooms'
 import { openRoomSet, previewAllRooms } from './roomAccess'
 import { roomOf, TRANSFER_MAX_MS } from './roomTransfer'
 import { switcherModel, viewableRoom } from './roomSwitcher'
@@ -1658,7 +1658,10 @@ const App: React.FC = () => {
             const seatAt = agent.visitSpotId && spot ? spot : agent.deskPosition
             const atDesk = Math.abs(agent.position.x - seatAt.x) < 1 &&
                            Math.abs(agent.position.y - seatAt.y) < 1
-            const zOverride = atDesk && spot?.zIndex ? spot.zIndex : undefined
+            // The boss sitting on the sofa: drawn seated, between its two layers
+            const seated = agent.id === BOSS_ID && agent.state === 'idle' &&
+                           Math.abs(agent.position.x - SOFA.x) < 1 && Math.abs(agent.position.y - SOFA.y) < 1
+            const zOverride = seated ? SOFA.zIndex : atDesk && spot?.zIndex ? spot.zIndex : undefined
 
             const meta = officeRef.current?.meta[agent.id]
             const idleDurationMs =
@@ -1672,6 +1675,7 @@ const App: React.FC = () => {
                 agent={agent}
                 idleDurationMs={idleDurationMs}
                 zIndex={zOverride}
+                seated={seated}
                 isTyping={typingAgents.has(agent.id)}
                 showProject={activeSessionCount > 1}
                 onClick={handleCharacterClick}

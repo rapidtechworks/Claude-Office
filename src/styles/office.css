@@ -553,6 +553,11 @@
   animation: hireGlow 0.8s ease-in-out infinite alternate;
 }
 
+/* Sitting on the sofa: still, so the three pieces of the pose (Character.tsx SeatedPose) stay joined */
+.character-wrapper.seated .char-sprite-stack {
+  animation: none;
+}
+
 @keyframes idleBob {
   0%, 100% { transform: translateY(0); }
   50% { transform: translateY(-1px); }

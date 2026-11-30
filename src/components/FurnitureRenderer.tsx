@@ -7,6 +7,7 @@ import { furnitureLabel } from '../roomText'
 import { ASSETS } from '../assets'
 import { seasonalUrl, useSeasonArt } from '../season'
 import DeskScreens from './DeskScreens'
+import Sofa from './Sofa'
 import { DESK_GEOMETRY, type DeskScreen } from '../screens'
 
 interface FurnitureRendererProps {
@@ -110,6 +111,9 @@ const FurnitureRenderer: React.FC<FurnitureRendererProps> = ({ items, onItemClic
             />
           )
         }
+
+        // The sofa is drawn in code, in two layers either side of whoever sits on it
+        if (item.type === 'sofa') return <Sofa key={item.id} x={item.x} y={item.y} zIndex={item.zIndex ?? Math.round(item.y)} />
 
         const url = resolveSpriteUrl(item.sprite)
         if (!url) return null // skip items with no available sprite

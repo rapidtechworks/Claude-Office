@@ -44,7 +44,7 @@
  */
 
 import { Agent, AgentScene, type EffectKind, OfficeEvent, Position, SignalEvent, SnapshotAgent, ServerHealth, SessionInfo, SessionMain, MainState, NeedsYou, AGENT_CONFIGS } from './types'
-import { ROOMS, AgentSpot, HUB_ROOM, OFFICE_ROOM, getFreeSpot, type RoomId } from './rooms'
+import { ROOMS, AgentSpot, HUB_ROOM, OFFICE_ROOM, SOFA, getFreeSpot, type RoomId } from './rooms'
 import {
   beginTransfer, stepTransfer, settleTransfer, planRoomMoves, heldSpotIds, roomOf, inOffice,
   FRONT_DOOR, standInside, type Transfer,
@@ -170,6 +170,8 @@ export interface AgentMeta {
   mcpBusy?: string[]
   /** An MCP server worker: when its last call finished (null while one is running); stamps its `mcp_worker_leave` */
   mcpIdleSince?: number | null
+  /** The boss: since when he has sat at his desk with nobody busy (steerBoss sends him to the sofa after LOUNGE_AFTER_MS) */
+  workFreeSince?: number | null
 }
 
 /** An agent_working that arrived before the agent reached its desk (C13) */
@@ -1670,6 +1672,64 @@ function reduceEvent(state: OfficeState, action: OfficeAction, env: OfficeEnv): 
 // Animation step
 // ---------------------------------------------------------------------------
 
+// ---------------------------------------------------------------------------
+// The boss: on the sofa while nobody has work, at his desk while someone does
+// ---------------------------------------------------------------------------
+
+/** How long the boss sits at his desk with nothing going on before he goes over to the sofa */
+export const LOUNGE_AFTER_MS = 10_000
+
+/** The way the boss faces at his own desk (the sofa turns him round) */
+function deskFacing(boss: Agent): Agent['spriteFacing'] {
+  return ROOMS[OFFICE_ROOM].agentSpots.find(s => s.id === boss.assignedSpotId)?.spriteFacing ?? boss.spriteFacing
+}
+
+/**
+ * Whether the boss has work: someone else in the office is busy. A session's
+ * Claude counts while its turn runs, it wipes its memory or it needs you; a
+ * subagent (or the ?sim Claude) while it is here at all; an MCP server's
+ * worker while a call to it is in flight.
+ * @param agents everyone
+ * @param meta their bookkeeping (an MCP worker's calls in flight)
+ */
+export function bossHasWork(agents: readonly Agent[], meta: Record<string, AgentMeta>): boolean {
+  return agents.some(a => {
+    if (a.id === BOSS_ID || a.state === 'completed') return false
+    if (isMainAgent(a)) return a.mainState === 'working' || a.mainState === 'compacting' || a.mainState === 'needs-you'
+    if (a.type === 'mcp') return (meta[a.id]?.mcpBusy?.length ?? 0) > 0
+    return true
+  })
+}
+
+/**
+ * Where the boss should be heading, one frame at a time: with work to do he
+ * gets up off the sofa (or turns round on his way to it) and walks to his
+ * desk, where his screens come on; with none he stays at his desk for
+ * LOUNGE_AFTER_MS, then walks to the sofa and sits there. Anything else he is
+ * doing (an errand, another room, a walk in) is left alone and steered once
+ * it is over.
+ * @param boss the boss
+ * @param m his bookkeeping
+ * @param busy bossHasWork
+ * @param env the reducer's environment
+ * @returns him and the bookkeeping to change, or null when nothing changes
+ */
+export function steerBoss(boss: Agent, m: AgentMeta, busy: boolean, env: OfficeEnv): { agent: Agent; meta: Partial<AgentMeta> } | null {
+  if (m.transfer || m.sentTo || roomOf(boss) !== OFFICE_ROOM || boss.visitSpotId || boss.state === 'completed') return null
+  const sofaBound = near(boss.targetPosition, SOFA) && (boss.state === 'idle' || boss.state === 'walking-to-desk')
+  if (busy) {
+    if (sofaBound) {
+      const back = walkTo(boss, boss.deskPosition, t('ui.office.backToWork'), env)
+      return { agent: { ...back, spriteFacing: deskFacing(boss) }, meta: { workFreeSince: null, idleSince: null } }
+    }
+    return m.workFreeSince != null ? { agent: boss, meta: { workFreeSince: null } } : null
+  }
+  if (boss.state !== 'working' || !near(boss.position, boss.deskPosition, 1)) return null
+  if (m.workFreeSince == null) return { agent: boss, meta: { workFreeSince: env.now } }
+  if (env.now - m.workFreeSince < LOUNGE_AFTER_MS) return null
+  return { agent: walkTo(boss, SOFA, t('ui.office.toTheSofa'), env), meta: { workFreeSince: null, arrivedAtDeskAt: null } }
+}
+
 /**
  * Advance every agent one frame (`dt` in 60 fps frames, usually ~1). Walks
  * along path queues, handles arrival (sitting down, applying a status that
@@ -1731,7 +1791,12 @@ export function stepOffice(state: OfficeState, dt: number, env: OfficeEnv): Step
         const isAtDesk = near(agent.targetPosition, agent.deskPosition)
         const isAtDoor = near(agent.targetPosition, DOOR_TARGET)
 
-        if (agent.state === 'new-hire' || agent.state === 'walking-to-desk') {
+        if (agent.id === BOSS_ID && agent.state === 'walking-to-desk' && near(agent.targetPosition, SOFA)) {
+          // The boss sits down on the sofa and does nothing (the sleep timer starts)
+          setMeta(agent.id, { idleSince: now, arrivedAtDeskAt: null })
+          updated = { ...agent, position, state: 'idle', spriteFacing: SOFA.spriteFacing, statusText: t('ui.office.onTheSofa') }
+          changed = true
+        } else if (agent.state === 'new-hire' || agent.state === 'walking-to-desk') {
           if (isAtDesk || agent.state === 'new-hire') {
             setMeta(agent.id, { arrivedAtDeskAt: now, onBreak: false })
             if (agent.assignedSpotId === 'spot-filing') effects.push({ kind: 'furniture', id: 'filing-1', state: 'open' })
@@ -1744,6 +1809,8 @@ export function stepOffice(state: OfficeState, dt: number, env: OfficeEnv): Step
             updated = main
               ? { ...agent, position, state: agentStateFor(agent.mainState) }
               : { ...agent, position, state: 'working', statusText: pending?.status ?? workMessage(), lastFailed: pending ? pending.failed : agent.lastFailed }
+            // The boss faces his desk again, whichever way he sat on the sofa
+            if (agent.id === BOSS_ID) updated = { ...updated, spriteFacing: deskFacing(agent) }
             changed = true
           } else if (moved) {
             updated = { ...agent, position }
@@ -1789,7 +1856,8 @@ export function stepOffice(state: OfficeState, dt: number, env: OfficeEnv): Step
     const cur = meta[agent.id]
     // Why inOffice: the break spots below are the office's, so only someone at
     // their own office desk sets off (never a visitor elsewhere or a server worker)
-    if (updated.state === 'working' && !isMainAgent(updated) && cur.arrivedAtDeskAt !== null && !cur.onBreak && COFFEE_SPOT !== null && inOffice(updated)) {
+    // In live mode the boss takes none: he is at his desk while there is work, on the sofa while not (steerBoss)
+    if (updated.state === 'working' && !isMainAgent(updated) && !(env.live && updated.id === BOSS_ID) && cur.arrivedAtDeskAt !== null && !cur.onBreak && COFFEE_SPOT !== null && inOffice(updated)) {
       if (now - cur.arrivedAtDeskAt >= BREAK_MIN_DESK_TIME && env.random() < BREAK_CHANCE_PER_SEC * (dt / 60)) {
         const useWater = env.random() < 0.35 && WATER_SPOTS.length > 0
         const isBoss = updated.id === BOSS_ID
@@ -1834,6 +1902,16 @@ export function stepOffice(state: OfficeState, dt: number, env: OfficeEnv): Step
 
     return updated
   })
+
+  // The boss: on the sofa while nobody has work, at his desk while someone does
+  const bossAt = next.findIndex(a => a.id === BOSS_ID)
+  if (bossAt >= 0) {
+    const steered = steerBoss(next[bossAt], meta[BOSS_ID] ?? newMeta(now), bossHasWork(next, meta), env)
+    if (steered) {
+      next[bossAt] = steered.agent
+      setMeta(BOSS_ID, steered.meta)
+    }
+  }
 
   // Prune leavers at the door (never the permanent staff). With a corridor
   // the door is its front door; one still crossing the office towards the
@@ -1901,8 +1979,8 @@ export function stepOffice(state: OfficeState, dt: number, env: OfficeEnv): Step
  * Who joins an all-move event. Only seated agents ever get up (one walking
  * out, on a break or waiting in the lobby keeps doing that), and in live mode
  * the real workers stay at their desks — a subagent mid-task does not go to a
- * fire drill (C32). The boss and the ?sim Claude are decorative and always
- * join; a session's Claude joins only between turns (idle, waiting, or not
+ * fire drill (C32), and the boss stays on his sofa or at his desk (steerBoss).
+ * In ?sim the boss and the Claude are decorative and always join; a session's Claude joins only between turns (idle, waiting, or not
  * heard from yet) — one mid-turn, with a hand up or wiping its memory stays.
  * A Claude's status line is its main thread's (the tooltip, the session
  * pill), so the walk leaves it alone: a prompt that lands during the event
@@ -1913,7 +1991,8 @@ export function moveAgentsForEvent(agents: Agent[], target: Position, statusText
   const next = agents.map(a => {
     // Why inOffice: the event happens in the office; someone in another room does not hear it
     const seated = (a.state === 'working' || a.state === 'idle') && inOffice(a)
-    const decorative = a.id === BOSS_ID || a.id === CLAUDE_ID || (isMainAgent(a) && isFreeMain(a))
+    // Why not the live boss: he sits on the sofa or works at his desk (steerBoss), he does not wander off
+    const decorative = (a.id === BOSS_ID && !env.live) || a.id === CLAUDE_ID || (isMainAgent(a) && isFreeMain(a))
     if (!seated || (env.live && !decorative)) return a
     movedIds.push(a.id)
     return { ...walkTo(a, target, (isMainAgent(a) && a.statusText) || statusText, env), effectKind }

@@ -437,7 +437,9 @@
       "testsGreenIn": "✅ tests green again in {where}",
       "buildGreen": "✅ build green again",
       "buildGreenIn": "✅ build green again in {where}",
-      "runningTheShow": "Running the show"
+      "runningTheShow": "Running the show",
+      "toTheSofa": "off to the sofa",
+      "onTheSofa": "on the sofa — nothing to do"
     },
     "phase": {
       "night": "🌙 Night shift",

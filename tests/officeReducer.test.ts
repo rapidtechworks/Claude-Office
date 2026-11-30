@@ -37,7 +37,11 @@ import {
   type OfficeEnv,
   type OfficeEffect,
   type OfficeAction,
+  LOUNGE_AFTER_MS,
+  bossHasWork,
 } from '../src/officeReducer'
+import { SOFA } from '../src/rooms'
+import { deskScreens, SPOT_DESK } from '../src/screens'
 import { mainId } from '../src/mainState'
 import { createAgent, findWaypointPath, stepToward, WALK_SPEED } from '../src/agentManager'
 import { getInteraction } from '../src/interactions'
@@ -461,14 +465,14 @@ describe('server message ids (C34)', () => {
 describe('all-move office events (C32)', () => {
   const target = { x: 67.5, y: 48.9 }
 
-  it('in live mode only the boss and Claude get up; a working subagent stays at its desk', () => {
+  it('in live mode only Claude gets up; a working subagent stays at its desk, the boss on his sofa or at his desk', () => {
     const office = fullOffice(2)
     const { agents, movedIds } = moveAgentsForEvent(office.agents, target, 'Fire Drill', env({ live: true }))
-    expect(movedIds.sort()).toEqual([BOSS_ID, CLAUDE_ID].sort())
+    expect(movedIds).toEqual([CLAUDE_ID])
     const w1 = agents.find(a => a.id === 'w1')!
     expect(w1).toBe(office.agents.find(a => a.id === 'w1'))   // untouched, same object
     expect(w1.state).toBe('working')
-    expect(agents.find(a => a.id === BOSS_ID)!.targetPosition).toEqual(target)
+    expect(agents.find(a => a.id === BOSS_ID)).toBe(office.agents.find(a => a.id === BOSS_ID))
   })
 
   it('in sim mode seated agents join, but one walking out, on a break or waiting keeps doing that', () => {
@@ -1017,7 +1021,7 @@ describe("a Claude's status line survives its walks", () => {
     expect(movedIds).toContain(mainId('s1'))
     const atDrill = settle({ ...idle, agents }).state
     expect(claudeOf(atDrill, 's1')!.statusText).toBe('turn over — idle')
-    expect(agent(atDrill, BOSS_ID)!.statusText).toBe('Fire Drill')   // the boss still plays along
+    expect(movedIds).not.toContain(BOSS_ID)                          // the live boss stays put
 
     const back = settle({ ...atDrill, agents: returnAgentsFromEvent(atDrill.agents, movedIds, env()) }).state
     expect(claudeOf(back, 's1')!.state).toBe('idle')
@@ -1072,8 +1076,8 @@ describe('session_prompt: the boss shouts the prompt across the office, Claude t
     // The one timer: the bubble's; nothing waits on a walk
     expect(effects.filter(e => e.kind === 'schedule')).toEqual([{ kind: 'schedule', action: { type: 'shout_over', seq: 1 }, delayMs: SHOUT_MS }])
 
-    // Frames go by: nobody moves (the office was settled)
-    expect(stepOffice(state, 3, env()).changed).toBe(false)
+    // Frames go by: nobody moves (the office was settled; the boss only notes he has work again)
+    expect(stepOffice(state, 3, env()).state.agents).toEqual(state.agents)
 
     // The timer clears both callouts; a second one finds nothing to do
     const { state: after } = reduceOffice(state, { type: 'shout_over', seq: 1 }, env())
@@ -1421,6 +1425,72 @@ describe("completion line with the Agent tool's numbers", () => {
   it('sim: the numbers join the "done:" line', () => {
     const { effects } = reduceOffice(fullOffice(1), { type: 'agent_completed', agentId: 'w1', result: 'all green', tokens: 4_200, durationMs: 45_000 }, env({ now: T0 + MIN_VISIBLE_TIME + 1, live: false }))
     expect(texts(effects)[0]).toBe('done: all green · 4.2k tok · 45s')
+  })
+})
+
+describe('the boss: on the sofa while nobody has work, at his desk while someone does', () => {
+  const later = (ms: number) => env({ now: T0 + ms })
+  const bossDesk = SPOT_DESK['spot-1']
+  const desk = { x: spot('spot-1').x, y: spot('spot-1').y }
+
+  /** A live office with session s1's Claude between turns and the boss settled on the sofa */
+  function lounging(): OfficeState {
+    const atDesk = settle(sessionOffice()).state
+    return settle(atDesk, later(LOUNGE_AFTER_MS)).state
+  }
+
+  it('with nothing going on he stays at his desk a while, then walks over to the sofa and sits there doing nothing', () => {
+    const office = settle(sessionOffice()).state
+    expect(agent(office, BOSS_ID)).toMatchObject({ state: 'working', position: desk })
+
+    // Not yet: he gives it LOUNGE_AFTER_MS
+    expect(stepOffice(office, 3, later(LOUNGE_AFTER_MS - 1)).state.agents).toEqual(office.agents)
+
+    const off = stepOffice(office, 3, later(LOUNGE_AFTER_MS)).state
+    expect(agent(off, BOSS_ID)).toMatchObject({ state: 'walking-to-desk', targetPosition: { x: SOFA.x, y: SOFA.y }, statusText: 'off to the sofa' })
+
+    const sofa = lounging()
+    const boss = agent(sofa, BOSS_ID)!
+    expect(boss).toMatchObject({ state: 'idle', position: { x: SOFA.x, y: SOFA.y }, spriteFacing: SOFA.spriteFacing, statusText: 'on the sofa — nothing to do' })
+    expect(sofa.meta[BOSS_ID].idleSince).toBe(T0 + LOUNGE_AFTER_MS)          // he dozes off after a while
+    expect(deskScreens(sofa.agents)[bossDesk]).toEqual(['off', 'off'])      // nobody at his computer
+  })
+
+  it('when work comes in he gets up, goes to his computer and its screens come on', () => {
+    const sofa = lounging()
+    const { state } = reduceOffice(sofa, { type: 'session_prompt', ...S1, text: 'fix the parser' }, later(LOUNGE_AFTER_MS))
+    const up = stepOffice(state, 3, later(LOUNGE_AFTER_MS)).state
+    expect(agent(up, BOSS_ID)).toMatchObject({ state: 'walking-to-desk', targetPosition: desk, spriteFacing: spot('spot-1').spriteFacing })
+
+    const atDesk = settle(up, later(LOUNGE_AFTER_MS)).state
+    expect(agent(atDesk, BOSS_ID)).toMatchObject({ state: 'working', position: desk, spriteFacing: spot('spot-1').spriteFacing })
+    expect(deskScreens(atDesk.agents)[bossDesk]).toEqual(['chat', 'mail'])
+
+    // While the turn runs he stays there, however long it takes, and takes no breaks
+    const hours = settle(atDesk, env({ now: T0 + 3_600_000, random: () => 0 })).state
+    expect(agent(hours, BOSS_ID)).toMatchObject({ state: 'working', position: desk })
+  })
+
+  it('on his way to the sofa, work turns him round', () => {
+    const office = settle(sessionOffice()).state
+    const off = stepOffice(office, 3, later(LOUNGE_AFTER_MS)).state
+    const { state } = reduceOffice(off, { type: 'session_prompt', ...S1, text: 'one more thing' }, later(LOUNGE_AFTER_MS))
+    expect(agent(stepOffice(state, 3, later(LOUNGE_AFTER_MS)).state, BOSS_ID)!.targetPosition).toEqual(desk)
+  })
+
+  it('has work while a Claude runs a turn, needs you or wipes its memory, while a subagent is here, while an MCP call is in flight', () => {
+    const office = sessionOffice(1)
+    expect(bossHasWork(office.agents, office.meta)).toBe(true)                // the worker w1
+    const alone = sessionOffice()
+    expect(bossHasWork(alone.agents, alone.meta)).toBe(false)                 // a Claude between turns
+    for (const mainState of ['working', 'needs-you', 'compacting'] as const) {
+      const agents = alone.agents.map(a => (a.id === mainId('s1') ? { ...a, mainState } : a))
+      expect(bossHasWork(agents, alone.meta)).toBe(true)
+    }
+    for (const mainState of ['idle', 'waiting'] as const) {
+      const agents = alone.agents.map(a => (a.id === mainId('s1') ? { ...a, mainState } : a))
+      expect(bossHasWork(agents, alone.meta)).toBe(false)
+    }
   })
 })
 

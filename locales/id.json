@@ -439,7 +439,9 @@
       "testsGreenIn": "✅ tes hijau lagi di {where}",
       "buildGreen": "✅ build hijau lagi",
       "buildGreenIn": "✅ build hijau lagi di {where}",
-      "runningTheShow": "Memimpin kantor"
+      "runningTheShow": "Memimpin kantor",
+      "toTheSofa": "ke sofa",
+      "onTheSofa": "di sofa — tidak ada kerjaan"
     },
     "phase": {
       "night": "🌙 Sif malam",

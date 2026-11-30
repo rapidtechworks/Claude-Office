@@ -439,7 +439,9 @@
       "testsGreenIn": "✅ tests en verde otra vez en {where}",
       "buildGreen": "✅ build en verde otra vez",
       "buildGreenIn": "✅ build en verde otra vez en {where}",
-      "runningTheShow": "Al mando"
+      "runningTheShow": "Al mando",
+      "toTheSofa": "al sofá",
+      "onTheSofa": "en el sofá — nada que hacer"
     },
     "phase": {
       "night": "🌙 Turno de noche",

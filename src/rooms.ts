@@ -52,6 +52,15 @@ export interface FurnitureItem {
 
 export type SpriteFacing = 'front-left' | 'front-right' | 'rear-left' | 'rear-right'
 
+/**
+ * The sofa by the office windows, where the boss sits while nobody has any
+ * work (src/officeReducer.ts steerBoss). `x`/`y` is the seat: where he sits,
+ * in % of the stage, and where the sofa (src/components/Sofa.tsx, drawn in
+ * code and sized in px like every sprite) is anchored. `zIndex` puts the sofa
+ * and its sitter behind whoever stands at the desks in front of it.
+ */
+export const SOFA = { x: 16.3, y: 52.7, spriteFacing: 'front-left' as SpriteFacing, zIndex: 38 } as const
+
 export interface RoomConnection {
   toRoom: RoomId
   position: { x: number; y: number }  // door/exit position in current room (%)
@@ -159,6 +168,8 @@ export const ROOMS: Record<RoomId, Room> = {
       { id: 'plant-3', type: 'plant-money', sprite: 'plant-money', x: 32, y: 71.2 },
       { id: 'plant-4', type: 'plant-money', sprite: 'plant-money', x: 89.2, y: 65.7 },
       { id: 'plant-5', type: 'plant-monstera', sprite: 'plant-monstera', x: 60.2, y: 80.4 },
+      // The sofa by the windows (drawn in code: src/components/Sofa.tsx)
+      { id: 'sofa', type: 'sofa', sprite: 'sofa', x: SOFA.x, y: SOFA.y, zIndex: SOFA.zIndex },
       // Printer (swaps between working/broken on printer jam event)
       { id: 'printer-1', type: 'printer', sprite: 'printer-working', x: 85.4, y: 56.8, state: 'working', label: 'Printer' },
       // Background hotspots — baked into the room image, no sprite, just clickable zones
@@ -256,8 +267,8 @@ export const ROOMS: Record<RoomId, Room> = {
       { id: 'W-spot-4',    x: 38.5, y: 55.2, connections: ['W-spot-6', 'W-spot-5', 'W-spot-3', 'W-filing', 'W-new-19'] },
       { id: 'W-spot-5',    x: 48.9, y: 52.9, connections: ['W-spot-4', 'W-water-1', 'W-filing', 'W-spot-9'] },
       { id: 'W-filing',    x: 47.8, y: 57.6, connections: ['W-spot-4', 'W-spot-5', 'W-spot-9', 'W-new-4'] },
-      { id: 'W-spot-3',    x: 26.9, y: 59.2, connections: ['W-spot-4', 'W-spot-1'] },
-      { id: 'W-spot-1',    x: 25.8, y: 71,   connections: ['W-spot-3', 'W-spot-2', 'W-new-12'] },
+      { id: 'W-spot-3',    x: 26.9, y: 59.2, connections: ['W-spot-4', 'W-spot-1', 'W-sofa'] },
+      { id: 'W-spot-1',    x: 25.8, y: 71,   connections: ['W-spot-3', 'W-spot-2', 'W-new-12', 'W-sofa'] },
       { id: 'W-spot-2',    x: 37.9, y: 68.2, connections: ['W-spot-1', 'W-spot-4', 'W-spot-7', 'W-new-2'] },
       { id: 'W-spot-9',    x: 55.2, y: 66.8, connections: ['W-filing', 'W-spot-5', 'W-spot-7', 'W-spot-10'] },
       { id: 'W-spot-10',   x: 68.7, y: 66.2, connections: ['W-spot-9', 'W-spot-8', 'W-door-3', 'W-coffee-1'] },
@@ -279,9 +290,11 @@ export const ROOMS: Record<RoomId, Room> = {
       { id: 'W-new-12',    x: 36.3, y: 76.8, connections: ['W-spot-1', 'W-new-13'] },
       { id: 'W-new-13',    x: 25.8, y: 72.2, connections: ['W-new-12', 'W-new-16'] },
       { id: 'W-new-14',    x: 36.9, y: 76.7, connections: ['W-new-4'] },
-      { id: 'W-new-16',    x: 18.5, y: 59.5, connections: ['W-new-13', 'W-new-18'] },
+      { id: 'W-new-16',    x: 18.5, y: 59.5, connections: ['W-new-13', 'W-new-18', 'W-sofa'] },
       { id: 'W-new-18',    x: 29.9, y: 47.1, connections: ['W-new-16', 'W-new-20'] },
-      { id: 'W-new-19',    x: 18.3, y: 57.7, connections: ['W-spot-4'] },
+      { id: 'W-new-19',    x: 18.3, y: 57.7, connections: ['W-spot-4', 'W-sofa'] },
+      // In front of the sofa
+      { id: 'W-sofa',      x: 20.5, y: 58.6, connections: ['W-new-16', 'W-new-19', 'W-spot-3', 'W-spot-1'] },
       { id: 'W-new-20',    x: 38.8, y: 54.2, connections: ['W-new-18'] },
       { id: 'W-new-22',    x: 76.3, y: 70.5, connections: ['W-spot-8', 'W-new-24'] },
       { id: 'W-new-23',    x: 66.8, y: 75.6, connections: ['W-printer'] },

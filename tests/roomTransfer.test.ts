@@ -792,7 +792,8 @@ describe('the office keeps its own business', () => {
     // He stays at his desk in the office: only the bubble is new
     expect(agent(withRooms.state, BOSS_ID)).toEqual({ ...agent(office, BOSS_ID)!, callout: { kind: 'shout', text: 'Fix the flaky test please', seq: 1 } })
     expect(withRooms.effects.filter(e => e.kind === 'schedule')).toEqual([{ kind: 'schedule', action: { type: 'shout_over', seq: 1 }, delayMs: SHOUT_MS }])
-    expect(stepOffice(withRooms.state, DT, env()).changed).toBe(false)
+    // Nobody walks (the boss only notes he has work again)
+    expect(stepOffice(withRooms.state, DT, env()).state.agents).toEqual(withRooms.state.agents)
   })
 
   it('a Claude in another room or walking between rooms hears the shout where it is, and the boss stays put', () => {

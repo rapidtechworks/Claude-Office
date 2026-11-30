@@ -437,7 +437,9 @@
       "testsGreenIn": "✅ {where} 测试又绿了",
       "buildGreen": "✅ 构建又绿了",
       "buildGreenIn": "✅ {where} 构建又绿了",
-      "runningTheShow": "统筹全局"
+      "runningTheShow": "统筹全局",
+      "toTheSofa": "去沙发上",
+      "onTheSofa": "在沙发上 — 没事做"
     },
     "phase": {
       "night": "🌙 夜班",
